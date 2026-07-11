@@ -1,0 +1,241 @@
+// This is your Prisma schema file — 1:1 migration from Spring Boot JPA entities
+// https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ─── Role ────────────────────────────────────────────────
+model Role {
+  id    Int    @id @default(autoincrement())
+  name  String @unique // ADMIN, MANAGER, TENANT, WORKER
+
+  users User[]
+
+  @@map("roles")
+}
+
+// ─── User ────────────────────────────────────────────────
+model User {
+  id       Int    @id @default(autoincrement())
+  email    String @unique
+  password String
+  roleId   Int    @map("role_id")
+
+  role   Role    @relation(fields: [roleId], references: [id])
+  tenant Tenant?
+  worker Worker?
+  chatHistories ChatHistory[]
+
+  @@map("users")
+}
+
+// ─── Floor ───────────────────────────────────────────────
+model Floor {
+  id          Int  @id @default(autoincrement())
+  floorNumber Int  @unique @map("floor_number")
+
+  rooms Room[]
+
+  @@map("floors")
+}
+
+// ─── Room ────────────────────────────────────────────────
+model Room {
+  id          Int    @id @default(autoincrement())
+  roomNumber  String @unique @map("room_number")
+  floorId     Int    @map("floor_id")
+  sharingType String @map("sharing_type") // Single, Double, Triple, Quad
+  capacity    Int
+  rent        Int
+
+  floor      Floor           @relation(fields: [floorId], references: [id], onDelete: Cascade)
+  beds       Bed[]
+  tenants    Tenant[]
+  inventory  InventoryItem[]
+  complaints Complaint[]
+
+  @@map("rooms")
+}
+
+// ─── Bed ─────────────────────────────────────────────────
+model Bed {
+  id        Int     @id @default(autoincrement())
+  bedNumber String  @map("bed_number") // "Bed A", "Bed B", etc.
+  roomId    Int     @map("room_id")
+  occupied  Boolean @default(false)
+
+  room   Room    @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  tenant Tenant?
+
+  @@map("beds")
+}
+
+// ─── Tenant ──────────────────────────────────────────────
+model Tenant {
+  id          Int    @id @default(autoincrement())
+  name        String
+  email       String @unique
+  phone       String
+  checkInDate String @map("check_in_date")
+  userId      Int?   @unique @map("user_id")
+  roomId      Int?   @map("room_id")
+  bedId       Int?   @unique @map("bed_id")
+
+  user       User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  room       Room?       @relation(fields: [roomId], references: [id])
+  bed        Bed?        @relation(fields: [bedId], references: [id])
+  payments   Payment[]
+  complaints Complaint[]
+
+  @@map("tenants")
+}
+
+// ─── Worker ──────────────────────────────────────────────
+model Worker {
+  id                Int    @id @default(autoincrement())
+  name              String
+  email             String @unique
+  phone             String
+  userId            Int?   @unique @map("user_id")
+  rating            Float  @default(5.0)
+  completedJobs     Int    @default(0) @map("completed_jobs")
+  activeJobs        Int    @default(0) @map("active_jobs")
+  avgCompletionTime String @default("2.0 hrs") @map("avg_completion_time")
+
+  user       User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  complaints Complaint[]
+
+  @@map("workers")
+}
+
+// ─── Payment ─────────────────────────────────────────────
+model Payment {
+  id       Int     @id @default(autoincrement())
+  tenantId Int     @map("tenant_id")
+  amount   Int
+  dueDate  String  @map("due_date")
+  paidDate String? @map("paid_date")
+  status   String  // Paid, Due, Overdue
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
+}
+
+// ─── Complaint ───────────────────────────────────────────
+model Complaint {
+  id          Int     @id @default(autoincrement())
+  category    String  // Plumbing, Electrical, Wi-Fi, Furniture, Others
+  tenantId    Int     @map("tenant_id")
+  roomId      Int     @map("room_id")
+  priority    String  // Low, Medium, High
+  description String
+  status      String  // New, Assigned, In Progress, Resolved
+  workerId    Int?    @map("worker_id")
+  date        String
+  imageUrl    String? @map("image_url")
+
+  tenant         Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  room           Room    @relation(fields: [roomId], references: [id])
+  assignedWorker Worker? @relation(fields: [workerId], references: [id])
+
+  @@map("complaints")
+}
+
+// ─── Notice ──────────────────────────────────────────────
+model Notice {
+  id       Int    @id @default(autoincrement())
+  title    String
+  content  String
+  date     String
+  category String // maintenance, event, info, alert
+
+  @@map("notices")
+}
+
+// ─── InventoryItem ───────────────────────────────────────
+model InventoryItem {
+  id        Int    @id @default(autoincrement())
+  name      String
+  quantity  Int
+  condition String // Excellent, Good, Fair, Needs Replacement
+  roomId    Int    @map("room_id")
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@map("inventory_items")
+}
+
+// ─── Visitor ─────────────────────────────────────────────
+model Visitor {
+  id         Int     @id @default(autoincrement())
+  name       String
+  phone      String
+  purpose    String
+  roomNumber String  @map("room_number")
+  hostTenant String  @map("host_tenant")
+  entryTime  String? @map("entry_time")
+  exitTime   String? @map("exit_time")
+  status     String  // Checked In, Checked Out, Pending
+  qrCodeText String  @map("qr_code_text")
+  date       String
+
+  @@map("visitors")
+}
+
+// ─── ChatHistory ─────────────────────────────────────────
+model ChatHistory {
+  id        Int      @id @default(autoincrement())
+  userId    Int?     @map("user_id")
+  message   String
+  response  String
+  timestamp DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("chat_history")
+}
+
+// ─── AiLog ───────────────────────────────────────────────
+model AiLog {
+  id         Int      @id @default(autoincrement())
+  feature    String   // chatbot, recommendation, classification
+  request    String   // JSON string
+  response   String   // JSON string
+  tokensUsed Int?     @map("tokens_used")
+  timestamp  DateTime @default(now())
+
+  @@map("ai_logs")
+}
+
+// ─── Recommendation ──────────────────────────────────────
+model Recommendation {
+  id              Int      @id @default(autoincrement())
+  preferences     String   // JSON criteria
+  recommendations String   // JSON top recommendations
+  timestamp       DateTime @default(now())
+
+  @@map("recommendations")
+}
+
+// ─── ComplaintPrediction ─────────────────────────────────
+model ComplaintPrediction {
+  id                Int      @id @default(autoincrement())
+  description       String
+  imageUrl          String?  @map("image_url")
+  predictedCategory String   @map("predicted_category")
+  predictedPriority String   @map("predicted_priority")
+  suggestedWorker   String   @map("suggested_worker")
+  estimatedTime     String   @map("estimated_time")
+  timestamp         DateTime @default(now())
+
+  @@map("complaint_predictions")
+}
+
