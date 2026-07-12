@@ -57,7 +57,7 @@ export const Chatbot: React.FC = () => {
     let formatted = text
       .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
       .replace(/\*(.*?)\*/g, '<em>$1</em>')
-      .replace(/`([^`]+)`/g, '<code class="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded text-xs font-mono font-bold">$1</code>');
+      .replace(/`([^`]+)`/g, '<code class="bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 px-1 py-0.5 rounded text-xs font-mono font-bold">$1</code>');
     return <span dangerouslySetInnerHTML={{ __html: formatted }} />;
   };
 
@@ -81,7 +81,7 @@ export const Chatbot: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 50, scale: 0.95 }}
             transition={{ duration: 0.2 }}
-            className="absolute bottom-18 right-0 w-[380px] h-[500px] flex flex-col rounded-2xl border border-slate-200/80 bg-white/95 dark:bg-slate-900/95 dark:border-slate-800 shadow-2xl backdrop-blur-md overflow-hidden"
+            className="absolute bottom-18 right-[-12px] sm:right-0 w-[calc(100vw-32px)] sm:w-[380px] h-[500px] max-h-[calc(100vh-120px)] flex flex-col rounded-2xl border border-slate-200/80 bg-white/95 dark:bg-slate-900/95 dark:border-slate-800 shadow-2xl backdrop-blur-md overflow-hidden"
           >
             {/* Header */}
             <div className="flex items-center justify-between bg-indigo-600 px-4 py-3.5 text-white">
@@ -119,7 +119,7 @@ export const Chatbot: React.FC = () => {
                       className={`rounded-2xl px-4 py-2 text-xs leading-relaxed ${
                         msg.sender === 'user'
                           ? 'bg-indigo-600 text-white rounded-tr-none'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-150 rounded-tl-none border border-slate-200/30 dark:border-slate-800/40'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-tl-none border border-slate-200/30 dark:border-slate-800/40'
                       }`}
                     >
                       {parseMarkdown(msg.text)}

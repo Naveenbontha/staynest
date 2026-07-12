@@ -13,7 +13,14 @@ import {
   Printer,
   Download,
   Receipt,
+  Camera,
+  Upload,
+  Loader,
+  Image as ImageIcon,
+  Sparkles,
 } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { classifyComplaint } from '../../utils/aiApi';
 import type { Complaint } from '../../types';
 
 interface TenantPortalProps {
@@ -57,22 +64,91 @@ export const TenantPortal: React.FC<TenantPortalProps> = ({ activeTab }) => {
   // Form states
   const [complaintCategory, setComplaintCategory] = useState<Complaint['category']>('Plumbing');
   const [complaintDesc, setComplaintDesc] = useState('');
+  const [complaintPriority, setComplaintPriority] = useState<Complaint['priority']>('Medium');
+
+  // AI & Upload states
+  const [loadingAI, setLoadingAI] = useState(false);
+  const [suggestedWorker, setSuggestedWorker] = useState('');
+  const [suggestedEstimatedTime, setSuggestedEstimatedTime] = useState('');
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
+
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setImageFile(file);
+      setImagePreviewUrl(URL.createObjectURL(file));
+      setUploadedImageUrl(null);
+    }
+  };
+
+  const handleRunAIAnalysis = async () => {
+    if (!complaintDesc.trim()) {
+      toast({
+        title: 'Empty Description',
+        description: 'Please write a description first for the AI to classify.',
+        variant: 'warning',
+      });
+      return;
+    }
+    setLoadingAI(true);
+    try {
+      const res = await classifyComplaint(complaintDesc, imageFile || undefined);
+      setComplaintCategory(res.category as any);
+      setComplaintPriority(res.priority as any);
+      setSuggestedWorker(res.suggestedWorker);
+      setSuggestedEstimatedTime(res.estimatedTime);
+      if (res.imageUrl) {
+        setUploadedImageUrl(res.imageUrl);
+      }
+      toast({
+        title: 'AI Classifier Success',
+        description: `Suggested Category: ${res.category}, Priority: ${res.priority}`,
+        variant: 'success',
+      });
+    } catch (err: any) {
+      toast({
+        title: 'AI Offline Fallback',
+        description: 'Proceeding with manual entry instead.',
+        variant: 'info',
+      });
+    } finally {
+      setLoadingAI(false);
+    }
+  };
 
   const [visitorName, setVisitorName] = useState('');
   const [visitorPhone, setVisitorPhone] = useState('');
   const [visitorPurpose, setVisitorPurpose] = useState('');
 
   // Submit Complaint
-  const handleRaiseComplaint = (e: React.FormEvent) => {
+  const handleRaiseComplaint = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!complaintDesc) return;
+
+    let finalImageUrl = uploadedImageUrl;
+
+    // Automatic background upload if file exists but wasn't uploaded via AI analysis
+    if (imageFile && !finalImageUrl) {
+      setLoadingAI(true);
+      try {
+        const res = await classifyComplaint(complaintDesc, imageFile);
+        finalImageUrl = res.imageUrl || null;
+      } catch (err) {
+        console.error('Auto upload failed:', err);
+      } finally {
+        setLoadingAI(false);
+      }
+    }
 
     addComplaint({
       category: complaintCategory,
       roomNumber: rahul.roomNumber,
       tenantName: rahul.name,
-      priority: 'Medium',
+      priority: complaintPriority,
       description: complaintDesc,
+      complaintImage: finalImageUrl || undefined,
     });
 
     toast({
@@ -83,6 +159,11 @@ export const TenantPortal: React.FC<TenantPortalProps> = ({ activeTab }) => {
 
     setIsComplaintOpen(false);
     setComplaintDesc('');
+    setImageFile(null);
+    setImagePreviewUrl(null);
+    setUploadedImageUrl(null);
+    setSuggestedWorker('');
+    setSuggestedEstimatedTime('');
   };
 
   // Submit Visitor Pass
@@ -313,33 +394,147 @@ export const TenantPortal: React.FC<TenantPortalProps> = ({ activeTab }) => {
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleRaiseComplaint} className="space-y-4 text-left">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-500 uppercase">Issue Category</label>
-                    <select
-                      value={complaintCategory}
-                      onChange={(e) => setComplaintCategory(e.target.value as any)}
-                      className="w-full bg-slate-50 text-xs px-3.5 py-2.5 rounded-xl border border-slate-100 focus:outline-none focus:border-indigo-500 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-100"
-                    >
-                      <option value="Plumbing">Plumbing / Washroom</option>
-                      <option value="Electrical">Electrical / Fan / AC</option>
-                      <option value="Wi-Fi">Wi-Fi Connection</option>
-                      <option value="Furniture">Study Table / Bed Chair</option>
-                      <option value="Others">Others</option>
-                    </select>
-                  </div>
+                  {/* Issue Description & AI Classify */}
                   <div className="space-y-1.5">
                     <label className="text-xs font-bold text-slate-500 uppercase">Describe Defect Details</label>
-                    <textarea
-                      required
-                      rows={3}
-                      value={complaintDesc}
-                      onChange={(e) => setComplaintDesc(e.target.value)}
-                      placeholder="Explain exactly what is malfunctioning in your room..."
-                      className="w-full bg-slate-50 text-xs px-3.5 py-2.5 rounded-xl border border-slate-100 focus:outline-none focus:border-indigo-500 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-100"
-                    />
+                    <div className="flex gap-2">
+                      <textarea
+                        required
+                        rows={3}
+                        value={complaintDesc}
+                        onChange={(e) => setComplaintDesc(e.target.value)}
+                        placeholder="Explain exactly what is malfunctioning in your room (e.g., Washbasin pipe is leaking)..."
+                        className="flex-1 bg-slate-50 text-xs px-3.5 py-2.5 rounded-xl border border-slate-100 focus:outline-none focus:border-indigo-500 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-100"
+                      />
+                      <Button 
+                        type="button" 
+                        variant="outline" 
+                        onClick={handleRunAIAnalysis}
+                        disabled={loadingAI}
+                        className="h-auto shrink-0 flex flex-col justify-center items-center gap-1 border-dashed border-indigo-300 hover:bg-indigo-50/50"
+                      >
+                        {loadingAI ? (
+                          <Loader className="h-4.5 w-4.5 text-indigo-600 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-4.5 w-4.5 text-indigo-600 animate-pulse" />
+                        )}
+                        <span className="text-[9px] font-bold">AI Classify</span>
+                      </Button>
+                    </div>
                   </div>
-                  <Button type="submit" className="w-full mt-2">
-                    Submit Repair Ticket
+
+                  {/* Image Snapping & Uploading */}
+                  <div className="grid grid-cols-2 gap-3.5">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-500 uppercase">Capture Image Context</label>
+                      <div className="flex gap-2">
+                        <label className="flex-1 flex items-center justify-center space-x-1.5 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                          <Upload className="h-3.5 w-3.5 text-slate-400" />
+                          <span className="text-xs font-medium text-slate-600 dark:text-slate-350">Upload File</span>
+                          <input 
+                            type="file" 
+                            accept="image/*" 
+                            onChange={handleImageChange} 
+                            className="hidden" 
+                          />
+                        </label>
+                        
+                        <label className="flex items-center justify-center border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                          <Camera className="h-3.5 w-3.5 text-slate-400" />
+                          <input 
+                            type="file" 
+                            accept="image/*" 
+                            capture="environment" 
+                            onChange={handleImageChange} 
+                            className="hidden" 
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Upload Preview panel */}
+                    <div className="flex items-center space-x-2 border border-slate-150 dark:border-slate-800/80 rounded-xl p-2 bg-slate-50/50 dark:bg-slate-950/20">
+                      {imagePreviewUrl ? (
+                        <>
+                          <img 
+                            src={imagePreviewUrl} 
+                            alt="Complaint Preview" 
+                            className="h-10 w-10 object-cover rounded-lg border border-slate-250" 
+                          />
+                          <span className="text-[10px] text-slate-500 font-bold truncate max-w-[80px]">
+                            {imageFile?.name}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <div className="h-10 w-10 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                            <ImageIcon className="h-4.5 w-4.5 text-slate-400" />
+                          </div>
+                          <span className="text-[10px] text-slate-400 font-medium">No Image snapped</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* AI Suggestion Card */}
+                  {(suggestedWorker || suggestedEstimatedTime) && (
+                    <motion.div 
+                      initial={{ opacity: 0, y: -10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="p-3.5 rounded-xl border border-indigo-150 bg-indigo-50/20 dark:bg-indigo-950/10 text-left flex gap-3 items-start"
+                    >
+                      <Sparkles className="h-5 w-5 text-indigo-500 shrink-0 mt-0.5" />
+                      <div className="flex-1 grid grid-cols-2 gap-2 text-xs">
+                        <div>
+                          <span className="block text-[9px] uppercase font-bold text-slate-400">Suggested Worker</span>
+                          <span className="font-extrabold text-indigo-600 dark:text-indigo-400">
+                            {suggestedWorker || 'Unassigned'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-[9px] uppercase font-bold text-slate-400">Est. resolution time</span>
+                          <span className="font-extrabold text-slate-700 dark:text-slate-250">
+                            {suggestedEstimatedTime || '2 Hours'}
+                          </span>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-3.5">
+                    {/* Category */}
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-500 uppercase">Issue Category</label>
+                      <select
+                        value={complaintCategory}
+                        onChange={(e) => setComplaintCategory(e.target.value as any)}
+                        className="w-full bg-slate-50 text-xs px-3.5 py-2.5 rounded-xl border border-slate-100 focus:outline-none focus:border-indigo-500 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-100"
+                      >
+                        <option value="Plumbing">Plumbing</option>
+                        <option value="Electrical">Electrical</option>
+                        <option value="Wi-Fi">Wi-Fi</option>
+                        <option value="Furniture">Furniture</option>
+                        <option value="Others">Others</option>
+                      </select>
+                    </div>
+
+                    {/* Priority */}
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-500 uppercase">Priority Level</label>
+                      <select
+                        value={complaintPriority}
+                        onChange={(e) => setComplaintPriority(e.target.value as any)}
+                        className="w-full bg-slate-50 text-xs px-3.5 py-2.5 rounded-xl border border-slate-100 focus:outline-none focus:border-indigo-500 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-100"
+                      >
+                        <option value="Low">Low Priority</option>
+                        <option value="Medium">Medium Priority</option>
+                        <option value="High">High Priority</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <Button type="submit" className="w-full mt-2" disabled={loadingAI}>
+                    {loadingAI ? 'Uploading Image...' : 'Submit Repair Ticket'}
                   </Button>
                 </form>
               </CardContent>
@@ -546,37 +741,150 @@ export const TenantPortal: React.FC<TenantPortalProps> = ({ activeTab }) => {
 
       {/* --- DIALOG: RAISE COMPLAINT (TRIGGERED IN QUICK ACTIONS) --- */}
       <Dialog open={isComplaintOpen} onOpenChange={setIsComplaintOpen}>
-        <DialogContent onOpenChange={setIsComplaintOpen}>
+        <DialogContent onOpenChange={setIsComplaintOpen} className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Raise Maintenance Complaint</DialogTitle>
-            <DialogDescription>Submit complaint ticket. Technicians will check allocation soon.</DialogDescription>
+            <DialogDescription>Submit complaint ticket with optional camera snap and AI prediction classification.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleRaiseComplaint} className="space-y-4">
-            <div className="space-y-1.5 text-left">
-              <label className="text-xs font-bold text-slate-500 uppercase">Category</label>
-              <select
-                value={complaintCategory}
-                onChange={(e) => setComplaintCategory(e.target.value as any)}
-                className="w-full bg-slate-50 text-xs px-3.5 py-2.5 rounded-xl border border-slate-100 focus:outline-none focus:border-indigo-500 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-100"
-              >
-                <option value="Plumbing">Plumbing / Washroom</option>
-                <option value="Electrical">Electrical / Fan / AC</option>
-                <option value="Wi-Fi">Wi-Fi Connection</option>
-                <option value="Furniture">Study Table / Bed Chair</option>
-                <option value="Others">Others</option>
-              </select>
-            </div>
-
+            
+            {/* Description and AI Classifier */}
             <div className="space-y-1.5 text-left">
               <label className="text-xs font-bold text-slate-500 uppercase">Issue Description</label>
-              <textarea
-                required
-                rows={3}
-                placeholder="Explain the hardware defect details clearly..."
-                value={complaintDesc}
-                onChange={(e) => setComplaintDesc(e.target.value)}
-                className="w-full bg-slate-50 text-xs px-3.5 py-2.5 rounded-xl border border-slate-100 focus:outline-none focus:border-indigo-500 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-100"
-              />
+              <div className="flex gap-2">
+                <textarea
+                  required
+                  rows={3}
+                  placeholder="Explain the hardware defect details clearly (e.g., Washbasin pipe is leaking)..."
+                  value={complaintDesc}
+                  onChange={(e) => setComplaintDesc(e.target.value)}
+                  className="flex-1 bg-slate-50 text-xs px-3.5 py-2.5 rounded-xl border border-slate-100 focus:outline-none focus:border-indigo-500 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-100"
+                />
+                <Button 
+                  type="button" 
+                  variant="outline" 
+                  onClick={handleRunAIAnalysis}
+                  disabled={loadingAI}
+                  className="h-auto shrink-0 flex flex-col justify-center items-center gap-1 border-dashed border-indigo-300 hover:bg-indigo-50/50"
+                >
+                  {loadingAI ? (
+                    <Loader className="h-4.5 w-4.5 text-indigo-600 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4.5 w-4.5 text-indigo-600 animate-pulse" />
+                  )}
+                  <span className="text-[9px] font-bold">AI Classify</span>
+                </Button>
+              </div>
+            </div>
+
+            {/* Image Snap & Upload Container */}
+            <div className="grid grid-cols-2 gap-3.5">
+              <div className="space-y-1.5 text-left">
+                <label className="text-xs font-bold text-slate-500 uppercase">Capture Image Context</label>
+                <div className="flex gap-2">
+                  <label className="flex-1 flex items-center justify-center space-x-1.5 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                    <Upload className="h-3.5 w-3.5 text-slate-400" />
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-350">Upload File</span>
+                    <input 
+                      type="file" 
+                      accept="image/*" 
+                      onChange={handleImageChange} 
+                      className="hidden" 
+                    />
+                  </label>
+                  
+                  <label className="flex items-center justify-center border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                    <Camera className="h-3.5 w-3.5 text-slate-400" />
+                    <input 
+                      type="file" 
+                      accept="image/*" 
+                      capture="environment" 
+                      onChange={handleImageChange} 
+                      className="hidden" 
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Upload Preview panel */}
+              <div className="flex items-center space-x-2 border border-slate-150 dark:border-slate-800/80 rounded-xl p-2 bg-slate-50/50 dark:bg-slate-950/20">
+                {imagePreviewUrl ? (
+                  <>
+                    <img 
+                      src={imagePreviewUrl} 
+                      alt="Complaint Preview" 
+                      className="h-10 w-10 object-cover rounded-lg border border-slate-250" 
+                    />
+                    <span className="text-[10px] text-slate-500 font-bold truncate max-w-[80px]">
+                      {imageFile?.name}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <div className="h-10 w-10 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                      <ImageIcon className="h-4.5 w-4.5 text-slate-400" />
+                    </div>
+                    <span className="text-[10px] text-slate-400 font-medium">No Image snapped</span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* AI Suggestion Card */}
+            {(suggestedWorker || suggestedEstimatedTime) && (
+              <motion.div 
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="p-3.5 rounded-xl border border-indigo-150 bg-indigo-50/20 dark:bg-indigo-950/10 text-left flex gap-3 items-start"
+              >
+                <Sparkles className="h-5 w-5 text-indigo-500 shrink-0 mt-0.5" />
+                <div className="flex-1 grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <span className="block text-[9px] uppercase font-bold text-slate-400">Suggested Worker</span>
+                    <span className="font-extrabold text-indigo-600 dark:text-indigo-400">
+                      {suggestedWorker || 'Unassigned'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[9px] uppercase font-bold text-slate-400">Est. resolution time</span>
+                    <span className="font-extrabold text-slate-700 dark:text-slate-250">
+                      {suggestedEstimatedTime || '2 Hours'}
+                    </span>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3.5">
+              {/* Category */}
+              <div className="space-y-1.5 text-left">
+                <label className="text-xs font-bold text-slate-500 uppercase">Category</label>
+                <select
+                  value={complaintCategory}
+                  onChange={(e) => setComplaintCategory(e.target.value as any)}
+                  className="w-full bg-slate-50 text-xs px-3.5 py-2.5 rounded-xl border border-slate-100 focus:outline-none focus:border-indigo-500 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-100"
+                >
+                  <option value="Plumbing">Plumbing</option>
+                  <option value="Electrical">Electrical</option>
+                  <option value="Wi-Fi">Wi-Fi</option>
+                  <option value="Furniture">Furniture</option>
+                  <option value="Others">Others</option>
+                </select>
+              </div>
+
+              {/* Priority */}
+              <div className="space-y-1.5 text-left">
+                <label className="text-xs font-bold text-slate-500 uppercase">Priority level</label>
+                <select
+                  value={complaintPriority}
+                  onChange={(e) => setComplaintPriority(e.target.value as any)}
+                  className="w-full bg-slate-50 text-xs px-3.5 py-2.5 rounded-xl border border-slate-100 focus:outline-none focus:border-indigo-500 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-100"
+                >
+                  <option value="Low">Low Priority</option>
+                  <option value="Medium">Medium Priority</option>
+                  <option value="High">High Priority</option>
+                </select>
+              </div>
             </div>
 
             <DialogFooter>

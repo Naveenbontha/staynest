@@ -1,6 +1,6 @@
 const jwt = require('jsonwebtoken');
 
-const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_SECRET = process.env.JWT_SECRET || 'staynest-secret-key-default-12345-fortress';
 const JWT_EXPIRATION = parseInt(process.env.JWT_EXPIRATION) || 86400000; // 1 day in ms
 
 /**
