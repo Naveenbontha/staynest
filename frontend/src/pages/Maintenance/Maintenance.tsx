@@ -50,12 +50,14 @@ export const Maintenance: React.FC = () => {
   const [suggestedEstimatedTime, setSuggestedEstimatedTime] = useState('');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
       setImageFile(file);
       setImagePreviewUrl(URL.createObjectURL(file));
+      setUploadedImageUrl(null); // Reset uploaded URL when a new file is chosen
     }
   };
 
@@ -75,6 +77,9 @@ export const Maintenance: React.FC = () => {
       setCreatePriority(res.priority as any);
       setSuggestedWorker(res.suggestedWorker);
       setSuggestedEstimatedTime(res.estimatedTime);
+      if (res.imageUrl) {
+        setUploadedImageUrl(res.imageUrl);
+      }
       
       toast({
         title: 'AI Classifier Success',
@@ -136,14 +141,31 @@ export const Maintenance: React.FC = () => {
 
 
   // Create new Complaint
-  const handleCreateComplaint = (e: React.FormEvent) => {
+  const handleCreateComplaint = async (e: React.FormEvent) => {
     e.preventDefault();
+    
+    let finalImageUrl = uploadedImageUrl;
+    
+    // If the user selected an image but hasn't run the AI analysis (which uploads the image)
+    if (imageFile && !finalImageUrl) {
+      setLoadingAI(true);
+      try {
+        const res = await classifyComplaint(createDescription, imageFile);
+        finalImageUrl = res.imageUrl || null;
+      } catch (err) {
+        console.error("Auto upload failed:", err);
+      } finally {
+        setLoadingAI(false);
+      }
+    }
+
     addComplaint({
       category: createCategory,
       roomNumber: createRoom,
       tenantName: createTenant,
       priority: createPriority,
       description: createDescription,
+      complaintImage: finalImageUrl || undefined,
     });
 
     toast({
@@ -158,6 +180,7 @@ export const Maintenance: React.FC = () => {
     setCreateDescription('');
     setImageFile(null);
     setImagePreviewUrl(null);
+    setUploadedImageUrl(null);
     setSuggestedWorker('');
     setSuggestedEstimatedTime('');
   };
