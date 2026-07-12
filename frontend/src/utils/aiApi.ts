@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.DEV ? 'http://localhost:8080/api/ai' : '/api/ai';
+const API_BASE = '/api/ai';
 
 // Helper to load Auth token from localStorage
 function getAuthHeaders() {

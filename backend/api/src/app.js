@@ -21,7 +21,7 @@ const aiRoutes = require('./modules/ai/ai.routes');
 const app = express();
 
 // Serve local uploaded images statically
-app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+app.use('/uploads', express.static(path.join(__dirname, '../../uploads')));
 
 // Config cors to match SecurityConfig.java
 app.use(cors({
