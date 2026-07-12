@@ -9,8 +9,11 @@ const { chat, recommendRoom, classifyComplaint } = require('./ai.service');
 
 const router = express.Router();
 
-// Define uploads directory
-const UPLOADS_DIR = path.join(__dirname, '../../../uploads');
+// Define uploads directory — Vercel has read-only filesystem except /tmp
+const IS_VERCEL = process.env.VERCEL === '1';
+const UPLOADS_DIR = IS_VERCEL
+  ? path.join('/tmp', 'uploads')
+  : path.join(__dirname, '../../../uploads');
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
